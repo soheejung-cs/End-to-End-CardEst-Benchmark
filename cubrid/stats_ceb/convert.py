@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Make the CUBRID files of this directory again from the files of the repository:
-  data/<table>.load.gz  from datasets/stats_simplified/<table>.csv   (loaddb -t format)
-  queries/qNNN.sql      from workloads/stats_CEB/stats_CEB.sql       (one statement a file, in the order of the workload)
-  queries/truth.tsv     the true cardinality the workload gives for each query
-Only two things change in a query: '...'::timestamp becomes datetime'...', and the reserved words b.Date and t.Count are quoted."""
+"""이 디렉터리의 CUBRID 용 파일을 원본에서 다시 만든다.
+  data/<테이블>.load.gz  ← datasets/stats_simplified/<테이블>.csv   (loaddb -t 형식)
+  queries/qNNN.sql       ← workloads/stats_CEB/stats_CEB.sql        (한 파일에 한 문장, 원본의 줄 순서)
+  queries/truth.tsv      ← 같은 파일에 적힌 질의별 정답 행 수
+질의에서 바뀌는 것은 둘뿐이다: '...'::timestamp → datetime'...', 예약어 열 b.Date 와 t.Count → [ ]."""
 import csv, gzip, os, re
 
 HERE = os.path.dirname(os.path.abspath(__file__))

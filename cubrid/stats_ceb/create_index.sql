@@ -1,4 +1,4 @@
--- the 8 primary keys of stats.sql and the 12 indexes of scripts/sql/stats_index.sql; run after the data is loaded. The original has no foreign key
+-- stats.sql 의 기본 키 8개와 scripts/sql/stats_index.sql 의 인덱스 12개. 데이터를 적재한 뒤 실행한다. 원본에 외래 키는 없다
 ALTER TABLE users ADD CONSTRAINT pk_users PRIMARY KEY (Id);
 ALTER TABLE posts ADD CONSTRAINT pk_posts PRIMARY KEY (Id);
 ALTER TABLE postLinks ADD CONSTRAINT pk_postlinks PRIMARY KEY (Id);

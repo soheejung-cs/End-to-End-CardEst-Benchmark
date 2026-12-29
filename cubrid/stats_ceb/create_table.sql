@@ -1,5 +1,5 @@
--- STATS-CEB schema for CUBRID (from datasets/stats_simplified/stats.sql)
--- SERIAL -> INT, TIMESTAMP -> DATETIME; the reserved words Date and Count are quoted with [ ]
+-- STATS-CEB 의 CUBRID 스키마 (원본: datasets/stats_simplified/stats.sql)
+-- SERIAL → INT, TIMESTAMP → DATETIME, 예약어인 열 이름 Date 와 Count 는 [ ] 로 감쌌다
 CREATE TABLE users (Id INT, Reputation INT, CreationDate DATETIME, Views INT, UpVotes INT, DownVotes INT);
 CREATE TABLE posts (Id INT, PostTypeId SMALLINT, CreationDate DATETIME, Score INT, ViewCount INT, OwnerUserId INT, AnswerCount INT, CommentCount INT, FavoriteCount INT, LastEditorUserId INT);
 CREATE TABLE postLinks (Id INT, CreationDate DATETIME, PostId INT, RelatedPostId INT, LinkTypeId SMALLINT);

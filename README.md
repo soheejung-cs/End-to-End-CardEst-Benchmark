@@ -1,151 +1,158 @@
-# End-to-End CardEst  Benchmark
+# STATS-CEB 한국어 매뉴얼 (CUBRID 판)
 
-Cardinality estimation(CardEst) is an important task in the query optimizer of real-world database systems. In the modern cost-based query optimizers, the mission of CardEst is to estimate the number of tuples produced by  (sub-)queries. The errors of cardinality estimation will usually propagate, leading to sub-optimal or even worse plan selections. To estimate cardinality as accurate as possible, optimizers must be able to capture underlying data distribution and correlation cross columns (single-table query cases) and tables(join-query cases). Recently, more and more reseachers and practitioners appeal to ML-enhanced models to perform this task for their superiority with traditional methods. In spite of the emerging models to solve CardEst, an end-to-end evaluation platform is missing. This project presents an end-to-end platform to evaluate recent CardEst methods on PostgreSQL 13.1 that is used in our paper([Link](https://arxiv.org/pdf/2109.05877.pdf)).
+STATS-CEB 는 옵티마이저의 **카디널리티 추정**(질의의 중간 결과가 몇 행일지 짐작하는 일)이 얼마나 정확한지, 그 짐작이 실행 시간에 어떤 영향을 주는지 보는 벤치마크입니다. 이 브랜치(`cubrid`)는 원본을 CUBRID 에서 바로 돌릴 수 있게 스키마, 적재 파일, 질의, 스크립트를 더한 것입니다.
 
-## DataSets & Workloads
+- 더한 것은 모두 [`cubrid/stats_ceb/`](cubrid/stats_ceb) 에 있습니다. 원본의 데이터와 질의는 고치지 않았습니다.
+- 원본 영어 설명은 [`README.en.md`](README.en.md) 에 있습니다. PostgreSQL 13.1 에 추정 기법을 끼워 넣어 비교하는 방법은 그 문서를 보십시오.
 
-We propose a new benchmark for evaluating CardEst methods, STATS-CEB, rather than the widely-used JOB benchmark (http://homepages.cwi.nl/~boncz/job/imdb.tgz). Based on our experimental analysis, STATS-CEB can distinguish the SOTA ML-enhanced methods more well. The original STATS dataset can be found in https://relational.fit.cvut.cz/dataset/Stats.
+## 1. 무엇이 들어 있나
 
- So far, our evaluation focus on categorical or numerical SQL queries. Therefore, we provide a simplified version of STATS that eliminate all the attributes with string type. You can find the simplified STATS dataset in `datasets/`. We also  generate and carefully pick-up a meaningful workloads called STATS-CEB based on the STATS dataset. You can find them in `workloads/stats_CEB/`.
+**데이터**: 통계 질의응답 사이트의 실제 데이터입니다. 만들어 낸 데이터와 달리 값이 한쪽으로 몰려 있고, 열끼리·테이블끼리 관련이 큽니다. 그래서 "열은 서로 무관하다"고 가정하는 추정이 크게 틀립니다.
 
-### Sub-Plan Queries
+| 테이블 | 내용 | 행 수 |
+|---|---|---|
+| `users` | 사용자 | 40,325 |
+| `posts` | 질문과 답변 | 91,976 |
+| `postLinks` | 글 사이의 연결 | 11,102 |
+| `postHistory` | 글 수정 이력 | 303,187 |
+| `comments` | 댓글 | 174,305 |
+| `votes` | 투표 | 328,064 |
+| `badges` | 배지 | 79,851 |
+| `tags` | 태그 | 1,032 |
 
-When a specific query is submitted to a DBMS,  the system will perform several times of CardEst to make sure it can produce an optimal execution plan for this query. We call the equivalence queries of these CardEst tasks as **sub-plan queries**. For STATS-CEB, we successfully identify the sub-plan queries for all the test queries. You can find them in `workloads/stats_CEB/sub_plan_queries/`.
+**질의**: 146개이고 모두 `SELECT COUNT(*)` 입니다. 테이블을 2~7개 조인하고 범위·등호 조건이 붙습니다. 결과 행 수는 200행부터 178억 행까지이며, 질의마다 정답 행 수가 함께 있습니다.
 
-## How to Setup
+**파일**
 
-### Deployment
+```
+cubrid/stats_ceb/
+  load.sh            한 번에 적재하는 스크립트
+  check.py           질의를 돌려 정답과 비교하는 스크립트
+  create_table.sql   테이블
+  create_index.sql   기본 키 8개, 인덱스 12개
+  data/*.load.gz     loaddb 용 데이터 (테이블마다 하나)
+  queries/q001.sql … q146.sql
+  queries/truth.tsv  질의 번호와 정답 행 수
+  convert.py         data/ 와 queries/ 를 원본에서 다시 만드는 스크립트
+```
 
-Our benchmark platform is based on a modified version of PostgreSQL 13.1. You can deploy it in two ways:
+## 2. 준비
 
-#### 1.Docker (Recommend)
+- CUBRID 가 설치되어 있고 `$CUBRID`, `$CUBRID_DATABASES` 가 설정되어 있어야 합니다. `cubrid`, `csql` 이 `PATH` 에 있어야 합니다.
+- `UPDATE STATISTICS … WITH FULLSCAN, 300 BUCKETS` 를 지원하는 버전이 필요합니다(11.5 개발판에서 확인했습니다).
+- `bash`, `gzip`, `python3` 가 필요합니다. 디스크는 약 1.2GB 를 씁니다.
 
 ```bash
-bash benchmark_builder.sh
-tar cvf postgres-13.1.tar.gz postgresql-13.1 && mv postgres-13.1.tar.gz dockerfile/
-cd dockerfile
-sudo docker build -t ceb .
-rm -rf postgres-13.1.tar.gz
-## make sure port 5432 is not occupied
-sudo docker run --name ce-benchmark -p 5432:5432 -d ceb
-#if everything is ok, then you can log in the DBMS with psql with password as "postgres"
-psql -d template1 -h localhost -U postgres
+git clone -b cubrid https://github.com/soheejung-cs/End-to-End-CardEst-Benchmark.git
+cd End-to-End-CardEst-Benchmark
 ```
 
-#### 2.Physical Machine
+## 3. 적재
 
 ```bash
-bash benchmark_builder.sh
-cd postgresql-13.1/
-./configure --prefix=/usr/local/pgsql/13.1 --enable-depend --enable-cassert --enable-debug CFLAGS="-ggdb -O0"
-make && sudo make install
-echo 'export PATH=/usr/local/pgsql/13.1/bin:$PATH' >> ~/.bashrc
-echo 'export LD_LIBRARY_PATH=/usr/local/pgsql/13.1/lib/:$LD_LIBRARY_PATH' >> ~/.bashrc
-source ~/.bashrc
-initdb -D $PSQL_DATA_DIRECTORY
-postgres -D $PSQL_DATA_DIRECTORY
+mkdir -p ~/statsceb_db
+bash cubrid/stats_ceb/load.sh statsceb ~/statsceb_db
 ```
 
-### Data Import
+첫 번째 인자는 DB 이름, 두 번째는 볼륨을 둘 디렉터리입니다. 1~3분 걸립니다. 스크립트는 다음을 차례로 합니다.
 
-You can import the STATS dataset into Postgres through psql. Note you must make sure the path in `stats_load` is a correct one.
+1. DB 생성 (`en_US.utf8`)
+2. 테이블 생성과 데이터 적재 (`cubrid loaddb -S`)
+3. 기본 키와 인덱스 생성
+4. 전수 스캔 통계와 히스토그램 (300 버킷)
+5. 테이블마다 행 수 확인
+
+마지막에 `statsceb 적재 완료` 가 나오면 끝입니다. 서버는 내려 둔 상태입니다.
+
+**손으로 적재할 때**
 
 ```bash
-template1=# create database stats
-template1=# \c stats
-stats=# \i datasets/stats_simplified/stats.sql
-stats=# \i scripts/sql/stats_load.sql
-stats=# \i scripts/sql/stats_index.sql
+cd ~/statsceb_db
+cubrid createdb --db-volume-size=512M --log-volume-size=512M statsceb en_US.utf8
+csql -S -u dba -i <저장소>/cubrid/stats_ceb/create_table.sql statsceb
+gzip -dc <저장소>/cubrid/stats_ceb/data/users.load.gz > users.load     # 테이블 8개를 되풀이
+cubrid loaddb -S -u dba -c 100000 -d users.load -t users statsceb
+csql -S -u dba -i <저장소>/cubrid/stats_ceb/create_index.sql statsceb
+cubrid server start statsceb
+csql -u dba -c "UPDATE STATISTICS ON users WITH FULLSCAN, 300 BUCKETS" statsceb    # 테이블 8개를 되풀이
+cubrid server stop statsceb                                              # 통계를 만든 뒤에는 서버를 다시 띄운다
 ```
 
-
-
-##  Integration of CardEst Methods into PostgreSQL
-
-1. Prepare [method].txt for a specific workload. Each line in [method].txt represents an estimate of a *sub-plan query*. An example for STATS-CEB is in `workloads/stats_CEB/sub_plan_queries/estimates`
-
-2. Put [method].txt in the *data directory* of your Postgres. In this way, we can make sure Postgres could find [method].txt. Note that the path of data directory for docker deployment is `/var/lib/pgsql/13.1/data` in the container. The example command is:
-
-   ```bash
-   sudo docker cp [method].txt ce-benchmark:/var/lib/pgsql/13.1/data/[method].txt
-   ```
-
-3. To enable Postgres to use estimates from different CardEst methods, we should trigger some knobs in the clients of PostgreSQL(e.g., psql)
+## 4. 질의 실행
 
 ```bash
-stats=# SET ml_cardest_enabled=true; ## for single table
-stats=# SET ml_joinest_enabled=true; ## for multi-table
-stats=# SET query_no=0; ##for single table
-stats=# SET join_est_no=0; ##for multi-table
-stats=# SET ml_cardest_fname='[method_for_single_table].txt'; ## for single table
-stats=# SET ml_joinest_fname='[method_for_multi_table].txt'; ## for multi-table
+cubrid server start statsceb
+csql -u dba -i cubrid/stats_ceb/queries/q001.sql statsceb
 ```
 
-## How to Generate Sub-Plan Queries?
+**결과가 맞는지 한꺼번에 확인**
 
-1. Enable `print_single_tbl_queries` or `print_sub_queries` to identify sub-plan queries of single-table or multi-table(`set print_single_tbl_queries=true` or `set print_sub_queries=true`). Then, send each query in the workload to PostgreSQL(An example can be found in  `scripts/py/send_imdb.py`). After that, we can find a new file `join_est_record_job.txt` in the *data directory* of Postgres (remove `join_est_record_job.txt` file first if it exists).
-2. Run `scripts/py/gen_sub_queries_sql_IMDB.py` or `scripts/py/gen_sub_queries_sql_STATS.py` to generate the legitimate SQL queries for sub-plan queries. These SQL query generation files are hard-coded for these two datasets so they may not work for a new dataset.
-
-## Model Tuning
-
-We compare both traditional and ML-enhanced methods for CardEst and show a list in the following. All of these methods are originally developed and tuned on the IMDB dataset, we took much effort to fine-tune different models for the STATS datasets. 
-
-The estimation results can be found in `workloads/stats_CEB/sub_plan_queries/estimates`. If you are interested at tuned code, you can email us for it. We are happy to offer most of them except some with licence issues.
-
-- Traditional Methods:
-  - Histogram
-  - Sample
-  - BayesNet
-  - Wander Join/XDB
-    - Paper:https://www.cse.ust.hk/~yike/sigmod16.pdf
-    - Code:https://github.com/InitialDLab/XDB
-  - Pessimistic Cardinality Estimator:
-  	- Paper:https://waltercai.github.io/assets/pessimistic-query-optimization.pdf
-  	- Code:https://github.com/waltercai/pqo-opensource
-- Query-Driven Methods:
-  - MSCN
-    - Paper:https://arxiv.org/pdf/1809.00677.pdf
-    - Code:https://github.com/andreaskipf/learnedcardinalities
-  - LW-XGB & LW-NN
-    - Paper:http://www.vldb.org/pvldb/vol12/p1044-dutt.pdf
-- Data-Driven Methods
-  - Bayescard:
-    - Paper:https://arxiv.org/pdf/2012.14743.pdf
-    - Code:https://github.com/wuziniu/BayesCard
-  - Neurocard
-    - Paper:https://arxiv.org/pdf/2006.08109.pdf
-    - Code:https://github.com/neurocard/neurocard
-  - UAE
-    - Paper:https://dl.acm.org/doi/10.1145/3448016.3452830
-  - DeepDB
-    - Paper:https://arxiv.org/pdf/1909.00607.pdf
-    - Code:https://github.com/DataManagementLab/deepdb-public
-  - FLAT:
-    - Paper:https://vldb.org/pvldb/vol14/p1489-zhu.pdf
-    - Code[FSPN]:https://github.com/wuziniu/FSPN
-
-
-
-## Paper Citation
-
-If you find the code useful, please cite our paper:
-
-```
-@article{han2021CEbenchmark,
-  title={Cardinality Estimation in DBMS: A Comprehensive Benchmark Evaluation},
-  author={Han, Yuxing and Wu, Ziniu and Wu, Peizhi and Zhu, Rong and Yang,  Jingyi and Liang, Tan Wei and Zeng, Kai and Cong, Gao and Qin, Yanzhao and Pfadler, Andreas and  Qian, Zhengping and Zhou, Jingren and Li, Jiangneng, and Cui, Bin},
-  journal={VLDB},
-  year={2022},
-  volume={15},
-  number={4},
-  issn={2150-8097}
-}
+```bash
+python3 cubrid/stats_ceb/check.py statsceb 300
 ```
 
-## Contact
+146개를 한 번씩 돌려 정답과 비교합니다. 두 번째 인자는 질의 하나의 제한 시간(초)입니다.
 
-If you have \*ANY\* trouble to build this benchmark, please feel free to contact us. :)
+| 판정 | 뜻 |
+|---|---|
+| `OK` | 정답과 같음 |
+| `WRONG` | 결과가 다름. 엔진의 오답일 수 있습니다 |
+| `ERROR` | 질의가 실패함 |
+| `TIMEOUT` | 제한 시간을 넘김. 결과가 100억 행이 넘는 `q058`, `q120`, `q122` 등은 오래 걸리는 것이 정상입니다 |
 
-- Yuxing Han: **hanyuxing@bytedance.com**
-- Ziniu Wu: **ziniuw@mit.edu**
+**실행 계획과 추정 행 수 보기**: `card` 가 옵티마이저가 짐작한 행 수입니다. 마지막 `card` 를 `truth.tsv` 의 정답과 비교하면 추정이 얼마나 틀렸는지 알 수 있습니다.
 
+```bash
+(echo "SET OPTIMIZATION LEVEL 514;"; cat cubrid/stats_ceb/queries/q001.sql) > plan.sql
+csql -u dba -i plan.sql statsceb
+```
+
+**실제로 읽은 행 수와 시간 보기**
+
+```bash
+(echo "SET TRACE ON;"; cat cubrid/stats_ceb/queries/q001.sql; echo "SHOW TRACE;") > trace.sql
+csql -u dba -i trace.sql statsceb
+```
+
+## 5. 시간을 잴 때
+
+- 데이터가 모두 메모리에 올라가게 `data_buffer_size` 를 2G 이상으로 둡니다. DB 가 약 1.2GB 입니다.
+- 질의마다 한 번은 버리고(예열), 그 뒤 3번 이상 재서 중앙값을 씁니다.
+- 두 빌드나 두 설정을 비교할 때는 번갈아 재고, 순서를 바꿔 한 번 더 잽니다.
+- 통계를 다시 만들었으면 서버를 다시 띄웁니다. 그러지 않으면 플랜 캐시에 남은 예전 계획이 쓰일 수 있습니다.
+- 병렬 수(`parallelism`)와 메모리 설정을 결과와 함께 적어 둡니다.
+
+## 6. 원본과 다른 점
+
+| 자리 | 원본 | CUBRID 판 |
+|---|---|---|
+| 스키마 | `SERIAL PRIMARY KEY` | `INT`. 적재한 뒤 `PRIMARY KEY` 추가 |
+| 스키마 | `TIMESTAMP` | `DATETIME` |
+| 스키마·질의 | 열 이름 `Date`, `Count` | `[Date]`, `[Count]` (CUBRID 의 예약어) |
+| 질의 | `'…'::timestamp` | `datetime'…'` |
+
+질의의 조건과 조인은 그대로입니다. 질의 번호는 `workloads/stats_CEB/stats_CEB.sql` 의 줄 번호입니다. 원본에 외래 키가 없어 CUBRID 판에도 없습니다.
+
+## 7. 자주 겪는 문제
+
+| 증상 | 할 일 |
+|---|---|
+| `createdb` 가 `already exists` 로 실패 | 같은 이름의 DB 나 볼륨이 남아 있습니다. `cubrid deletedb statsceb` 로 지우거나 다른 이름을 씁니다 |
+| 적재 중 서버에 접속할 수 없다는 오류 | `loaddb -S` 는 서버가 내려가 있어야 합니다. `cubrid server stop statsceb` 뒤 다시 합니다 |
+| `UPDATE STATISTICS … BUCKETS` 가 문법 오류 | 이 문법이 없는 버전입니다. `UPDATE STATISTICS ON <테이블> WITH FULLSCAN` 으로 바꿉니다 |
+| `csql` 을 끊었는데 서버가 계속 바쁨 | 질의가 서버에서 계속 돌고 있습니다. `cubrid killtran --kill-program-name csql statsceb` 로 끊습니다 |
+
+## 8. 원본의 나머지 자료
+
+| 자리 | 내용 |
+|---|---|
+| `datasets/stats_simplified/` | 원본 CSV. 문자열 열을 뺀 판입니다 |
+| `workloads/stats_CEB/stats_CEB.sql` | 원본 질의. `정답 행 수||질의` 형식입니다 |
+| `workloads/stats_CEB/sub_plan_queries/` | 옵티마이저가 계획을 고르며 추정하는 부분 질의와, 여러 추정 기법이 낸 값. 끝에 정답 행 수가 있습니다 |
+| `benchmark.patch`, `dockerfile/` | PostgreSQL 13.1 에 외부 추정값을 넣기 위한 패치와 실행 환경 |
+
+## 인용
+
+> Y. Han, Z. Wu, P. Wu, R. Zhu, J. Yang, L. W. Tan, K. Zeng, G. Cong, Y. Qin, A. Pfadler, Z. Qian, J. Zhou, J. Li, B. Cui, "Cardinality Estimation in DBMS: A Comprehensive Benchmark Evaluation", PVLDB 15(4), 2021.
+
+벤치마크의 데이터와 질의는 원저자의 것입니다. 원본 저장소: <https://github.com/Nathaniel-Han/End-to-End-CardEst-Benchmark>
