@@ -1,0 +1,21 @@
+-- the 8 primary keys of stats.sql and the 12 indexes of scripts/sql/stats_index.sql; run after the data is loaded. The original has no foreign key
+ALTER TABLE users ADD CONSTRAINT pk_users PRIMARY KEY (Id);
+ALTER TABLE posts ADD CONSTRAINT pk_posts PRIMARY KEY (Id);
+ALTER TABLE postLinks ADD CONSTRAINT pk_postlinks PRIMARY KEY (Id);
+ALTER TABLE postHistory ADD CONSTRAINT pk_posthistory PRIMARY KEY (Id);
+ALTER TABLE comments ADD CONSTRAINT pk_comments PRIMARY KEY (Id);
+ALTER TABLE votes ADD CONSTRAINT pk_votes PRIMARY KEY (Id);
+ALTER TABLE badges ADD CONSTRAINT pk_badges PRIMARY KEY (Id);
+ALTER TABLE tags ADD CONSTRAINT pk_tags PRIMARY KEY (Id);
+CREATE INDEX idx_posts_owneruserid ON posts (OwnerUserId);
+CREATE INDEX idx_posts_lasteditoruserid ON posts (LastEditorUserId);
+CREATE INDEX idx_postlinks_relatedpostid ON postLinks (RelatedPostId);
+CREATE INDEX idx_postlinks_postid ON postLinks (PostId);
+CREATE INDEX idx_posthistory_postid ON postHistory (PostId);
+CREATE INDEX idx_posthistory_userid ON postHistory (UserId);
+CREATE INDEX idx_comments_postid ON comments (PostId);
+CREATE INDEX idx_comments_userid ON comments (UserId);
+CREATE INDEX idx_votes_userid ON votes (UserId);
+CREATE INDEX idx_votes_postid ON votes (PostId);
+CREATE INDEX idx_badges_userid ON badges (UserId);
+CREATE INDEX idx_tags_excerptpostid ON tags (ExcerptPostId);
